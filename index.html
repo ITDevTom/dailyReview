@@ -1,0 +1,931 @@
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DAILY REVIEW // MISSION CONTROL</title>
+<meta name="color-scheme" content="light dark" />
+<script>
+  /* Set theme before first paint so there's no light->dark flash on load. */
+  document.documentElement.setAttribute("data-theme",
+    localStorage.getItem("dr-theme") ||
+    (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Work+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+<style>
+  /* ============================================================
+     DAILY REVIEW — MISSION CONTROL
+     Tom Dootson personal brand theme. Fully data-driven by data.js.
+     Palette: Copper #B8592E / #E08A5C (dominant accent) · Route Teal
+     #1F6F6B / #4FA39E (interactive/links) · Ink #14171C / Paper #EFEDE7.
+     Light and dark variants live under html[data-theme], toggled by
+     the ◐/◑ control and persisted to localStorage (see script below).
+     Headings: Space Grotesk · Body: Work Sans · Labels/tags: JetBrains Mono.
+     ============================================================ */
+  :root {
+    --head: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --sans: "Work Sans", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    /* functional status colours — not brand-themed, same in light/dark */
+    --green:      #1fa971;    /* online / positive */
+    --green-soft: rgba(31,169,113,.12);
+    --red:        #e5484d;    /* critical / offline / overdue */
+    --red-soft:   rgba(229,72,77,.10);
+
+    --radius:    16px;
+    --radius-sm: 10px;
+
+    /* aliases consumed by the render engine — keep names, brand the values */
+    --amber:   var(--orange);
+    --amber-2: var(--orange-deep);
+    --cyan:    var(--blue);
+    --violet:  var(--slate);
+  }
+
+  html[data-theme="light"] {
+    --bg:        #efede7;   /* Paper */
+    --bg-soft:   #e7e2d8;
+    --surface:   #f8f7f3;   /* Paper Raised */
+    --line:      rgba(20,23,28,.14);
+    --line-soft: rgba(20,23,28,.08);
+    --ink:       #14171c;   /* Ink */
+    --slate:     #5b6470;   /* secondary text */
+    --dim:       #7c8794;
+    --dimmer:    #9ba3ac;
+    --orange:      #b8592e;  /* Copper — dominant accent */
+    --orange-deep: #93441f;  /* Copper Dark — readable on light */
+    --orange-soft: rgba(184,89,46,.12);
+    --blue:      #1f6f6b;    /* Route Teal — support / Jira */
+    --blue-soft: rgba(31,111,107,.09);
+    --royal:     #1f6f6b;    /* interactive: links + buttons */
+    --slate-soft: rgba(91,100,112,.12);
+    --shadow:    0 1px 2px rgba(20,23,28,.05), 0 10px 30px rgba(20,23,28,.06);
+    --shadow-sm: 0 1px 3px rgba(20,23,28,.06);
+  }
+
+  html[data-theme="dark"] {
+    --bg:        #14171c;   /* Ink */
+    --bg-soft:   #1a1e24;
+    --surface:   #1c2027;   /* Elevated Ink */
+    --line:      rgba(242,240,234,.14);
+    --line-soft: rgba(242,240,234,.08);
+    --ink:       #f2f0ea;   /* Paper */
+    --slate:     #9aa3ae;   /* Fog */
+    --dim:       #838d99;
+    --dimmer:    #626b76;
+    --orange:      #e08a5c;  /* Copper Light — legible on dark */
+    --orange-deep: #e08a5c;
+    --orange-soft: rgba(224,138,92,.18);
+    --blue:      #4fa39e;    /* Teal Light */
+    --blue-soft: rgba(79,163,158,.14);
+    --royal:     #4fa39e;
+    --slate-soft: rgba(154,163,174,.14);
+    --shadow:    0 1px 2px rgba(0,0,0,.24), 0 10px 30px rgba(0,0,0,.35);
+    --shadow-sm: 0 1px 3px rgba(0,0,0,.3);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background:
+      radial-gradient(1000px 520px at 100% -8%, var(--orange-soft), transparent 55%),
+      var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    transition: background .25s ease, color .25s ease;
+  }
+  .panel, .row, .tile, .sysrow, .prio li { transition: background .25s ease, border-color .25s ease; }
+
+  /* ---------- Theme toggle ---------- */
+  .theme-toggle {
+    position: fixed; top: 20px; right: 26px; z-index: 100;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; border-radius: 50%;
+    background: var(--surface); border: 1px solid var(--line);
+    box-shadow: var(--shadow-sm); color: var(--ink); font-size: 15px;
+    cursor: pointer; transition: background .25s ease, border-color .15s ease;
+  }
+  .theme-toggle:hover { border-color: var(--orange); }
+  @media (max-width: 640px) { .theme-toggle { top: 12px; right: 14px; } }
+
+  .wrap { max-width: 1560px; margin: 0 auto; padding: 24px 26px 72px; position: relative; }
+
+  /* ---------- Command bar ---------- */
+  .cmdbar {
+    display: flex; align-items: center; gap: 22px; flex-wrap: wrap;
+    padding: 18px 22px; margin-bottom: 18px;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+  }
+  .cmdbar .brand { display: flex; align-items: baseline; gap: 12px; }
+  .brand .logo { font-family: var(--head); font-weight: 800; letter-spacing: .2px; color: var(--orange); font-size: 20px; white-space: nowrap; }
+  .brand .sub { font-family: var(--mono); font-size: 11px; color: var(--slate); letter-spacing: 2px; text-transform: uppercase; font-weight: 600; }
+  .cmdbar .spacer { flex: 1 1 40px; }
+  .cmdbar .metric { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
+  .cmdbar .metric .k { font-size: 10px; letter-spacing: 1.1px; color: var(--slate); text-transform: uppercase; font-weight: 600; }
+  .cmdbar .metric .v { font-family: var(--mono); font-size: 16px; color: var(--ink); font-variant-numeric: tabular-nums; font-weight: 600; }
+  .cmdbar .metric .v.clock { color: var(--ink); }
+
+  .sysbadge { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg-soft); font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: .5px; }
+  .sysbadge.nominal { color: var(--green); background: var(--green-soft); border-color: transparent; }
+  .sysbadge.degraded { color: var(--orange-deep); background: var(--orange-soft); border-color: transparent; }
+  .sysbadge.offline { color: var(--red); background: var(--red-soft); border-color: transparent; }
+
+  /* ---------- Command bar: narrow viewport (e.g. 1/3-screen split) ---------- */
+  @media (max-width: 760px) {
+    .cmdbar { padding: 14px 16px; padding-right: 64px; gap: 12px 16px; }
+    .cmdbar .brand { flex: 1 1 100%; }
+    .cmdbar .spacer { flex-basis: 100%; height: 0; }
+    .cmdbar .metric { align-items: flex-start; }
+    .sysbadge { font-size: 11px; padding: 6px 11px; }
+    .cmdbar .metric .k { font-size: 9.5px; }
+    .cmdbar .metric .v { font-size: 13.5px; }
+  }
+
+  /* ---------- LED ---------- */
+  .led { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+  .led.on  { background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); animation: pulse 2.6s infinite ease-in-out; }
+  .led.off { background: var(--red);   box-shadow: 0 0 0 3px var(--red-soft); }
+  .led.warn{ background: var(--orange); box-shadow: 0 0 0 3px var(--orange-soft); }
+  .led.pending{ background: var(--slate); box-shadow: 0 0 0 3px var(--line-soft); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ---------- Telemetry tiles ---------- */
+  .telemetry { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 16px; margin-bottom: 18px; }
+  .tile { position: relative; padding: 18px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm); overflow: hidden; }
+  .tile::before { content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background: var(--accent, var(--blue)); }
+  .tile .k { font-size: 10.5px; letter-spacing: 1px; color: var(--slate); text-transform: uppercase; font-weight: 600; }
+  .tile .v { font-family: var(--head); font-size: 36px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.05; margin-top: 6px; }
+  .tile .u { font-size: 11.5px; color: var(--dim); margin-top: 3px; }
+  .tile.alert .v { color: var(--red); }
+  .tile.warn  .v { color: var(--orange-deep); }
+  .tile.good  .v { color: var(--green); }
+
+  /* ---------- Grid ---------- */
+  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 18px; }
+  .col-4 { grid-column: span 4; } .col-5 { grid-column: span 5; } .col-6 { grid-column: span 6; }
+  .col-7 { grid-column: span 7; } .col-8 { grid-column: span 8; } .col-12 { grid-column: span 12; }
+  @media (max-width: 1080px) { .grid { grid-template-columns: repeat(6, 1fr); } .col-4,.col-5,.col-7,.col-8 { grid-column: span 6; } .col-6 { grid-column: span 6; } }
+  @media (max-width: 640px)  { .grid { grid-template-columns: 1fr; } [class^="col-"] { grid-column: 1 / -1; } .telemetry{grid-template-columns:repeat(2,1fr);} }
+
+  /* ---------- Panel ---------- */
+  .panel { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; min-height: 120px; box-shadow: var(--shadow); overflow: hidden; }
+  .panel > .phead { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line-soft); }
+  .phead .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent, var(--blue)); flex: none; }
+  .phead h2 { font-family: var(--head); font-size: 15px; letter-spacing: .2px; color: var(--ink); margin: 0; font-weight: 600; }
+  .phead .src { font-size: 10px; letter-spacing: 1px; color: var(--dim); text-transform: uppercase; font-weight: 600; }
+  .phead .rt { margin-left: auto; display: flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .8px; color: var(--slate); text-transform: uppercase; font-weight: 600; }
+  .pbody { padding: 18px 20px; overflow: auto; flex: 1; }
+  .pbody.scroll { max-height: 640px; }
+  .pbody.scroll.short { max-height: 300px; }
+  .stackcol { display: flex; flex-direction: column; gap: 18px; }
+
+  /* status chips */
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 10px; letter-spacing: .4px; padding: 3px 9px; border-radius: 999px; border: 1px solid currentColor; text-transform: uppercase; font-weight: 600; }
+  .chip.on { color: var(--green); } .chip.off { color: var(--red); } .chip.stale { color: var(--orange-deep); }
+
+  /* panel body notes */
+  .offline-note { text-align:center; padding: 30px 14px; color: var(--red); font-size: 13px; font-weight: 600; }
+  .offline-note .big { font-family: var(--head); font-size: 15px; letter-spacing: .5px; margin-bottom: 8px; }
+  .empty-note { text-align:center; padding: 30px 14px; color: var(--green); font-family: var(--head); font-size: 13px; font-weight: 600; letter-spacing: .4px; }
+  .fault-note { text-align:center; padding: 24px 14px; color: var(--orange-deep); font-size: 12px; }
+
+  /* ---------- Briefing ---------- */
+  .briefing .lede { color: var(--ink); font-size: 15.5px; line-height: 1.6; margin: 0 0 16px; }
+  .briefing .lede b { color: var(--orange-deep); font-weight: 700; }
+  .prio { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+  .prio li { display: grid; grid-template-columns: 38px 1fr; gap: 14px; padding: 14px 16px; background: var(--bg-soft); border: 1px solid var(--line-soft); border-left: 4px solid var(--u, var(--blue)); border-radius: var(--radius-sm); }
+  .prio .rank { font-family: var(--head); font-size: 22px; font-weight: 800; color: var(--u, var(--blue)); text-align: center; line-height: 1.5; font-variant-numeric: tabular-nums; }
+  .prio .body .t { color: var(--ink); font-weight: 600; font-size: 14.5px; font-family: var(--head); }
+  .prio .body .why { color: var(--slate); font-size: 13px; margin-top: 4px; line-height: 1.5; }
+  .prio .body .refs { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 7px; }
+  .tag { font-family: var(--mono); font-size: 11px; letter-spacing: .2px; padding: 4px 10px; border-radius: 999px; text-decoration: none; font-weight: 600; border: 1px solid transparent; }
+  .tag.jira  { color: var(--royal); background: var(--blue-soft); }
+  .tag.slack { color: var(--royal); background: var(--slate-soft); }
+  .tag.src   { color: var(--slate); background: var(--bg-soft); border-color: var(--line); }
+  a.tag:hover { text-decoration: underline; }
+  .u-critical { --u: var(--red); } .u-high { --u: var(--orange); } .u-normal { --u: var(--blue); }
+
+  /* ---------- Lists (tickets / mentions / slack) ---------- */
+  .rows { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: start; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); transition: border-color .15s, box-shadow .15s; }
+  .row:hover { border-color: var(--orange); box-shadow: 0 0 0 3px var(--orange-soft); }
+  .row .key { font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--royal); text-decoration: none; white-space: nowrap; padding-top: 1px; }
+  .row .key:hover { text-decoration: underline; }
+  .row .main .s { color: var(--ink); font-size: 13.5px; line-height: 1.4; }
+  .row .main .meta { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11px; color: var(--dim); font-weight: 500; }
+  .row .main .meta .who { color: var(--slate); font-weight: 700; }
+  .row .main .snip { margin-top: 7px; font-size: 12.5px; color: var(--slate); border-left: 3px solid var(--orange); padding-left: 10px; line-height: 1.5; }
+  .row .rt { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .pill { font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: .3px; padding: 3px 9px; border-radius: 999px; white-space: nowrap; background: var(--bg-soft); color: var(--slate); border: 1px solid var(--line); }
+  .pri-Highest,.pri-High { color: var(--red); background: var(--red-soft); border-color: transparent; }
+  .pri-Medium { color: var(--orange-deep); background: var(--orange-soft); border-color: transparent; }
+  .pri-Low,.pri-Lowest { color: var(--slate); background: var(--bg-soft); border-color: var(--line); }
+  .st { color: var(--slate); background: var(--bg-soft); border: 1px solid var(--line); }
+  .st-progress { color: var(--blue); background: var(--blue-soft); border-color: transparent; }
+  .st-todo { color: var(--orange-deep); background: var(--orange-soft); border-color: transparent; }
+  .st-blocked { color: var(--red); background: var(--red-soft); border-color: transparent; }
+  .age { font-size: 10.5px; color: var(--dimmer); font-weight: 500; }
+  .age.old { color: var(--orange-deep); } .age.ancient { color: var(--red); font-weight: 600; }
+
+  /* ---------- Distribution bars ---------- */
+  .dist { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+  .dist .barrow { display: grid; grid-template-columns: 100px 1fr 34px; gap: 10px; align-items: center; }
+  .dist .barrow .lab { font-size: 11px; color: var(--slate); text-transform: uppercase; letter-spacing: .3px; text-align: right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight: 600; }
+  .dist .track { height: 10px; background: var(--bg-soft); border-radius: 999px; overflow: hidden; }
+  .dist .fill { height: 100%; background: var(--c, var(--blue)); border-radius: 999px; }
+  .dist .n { font-family: var(--mono); font-size: 12px; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .subhead { font-size: 11px; letter-spacing: 1px; color: var(--slate); text-transform: uppercase; margin: 2px 0 10px; font-weight: 700; }
+  .divider { height:1px; background: var(--line-soft); margin: 18px 0; }
+
+  /* ---------- Systems panel ---------- */
+  .systems { display: flex; flex-direction: column; gap: 12px; }
+  .sysrow { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 14px 16px; background: var(--bg-soft); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); }
+  .sysrow .nm { font-family: var(--head); font-size: 13.5px; color: var(--ink); font-weight: 600; }
+  .sysrow .dt { font-size: 10.5px; color: var(--dim); margin-top: 2px; }
+  .sysrow .err { color: var(--red); font-size: 11px; margin-top: 3px; font-weight: 600; }
+  .sysrow .stt { font-family: var(--mono); font-size: 10.5px; letter-spacing: .8px; text-transform: uppercase; font-weight: 700; }
+  .sysrow.on .stt { color: var(--green); } .sysrow.off .stt { color: var(--red); }
+  .sysrow.pending .stt { color: var(--slate); }
+  .footline { margin-top: 14px; font-size: 10.5px; color: var(--dimmer); letter-spacing: .4px; text-align:center; }
+
+  /* ---------- Standby (fatal) ---------- */
+  .standby { min-height: 70vh; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; text-align: center; }
+  .standby .big { font-family: var(--head); font-size: 24px; letter-spacing: 1px; color: var(--orange); font-weight: 800; }
+  .standby .msg { font-size: 13px; color: var(--slate); max-width: 520px; }
+  .standby .led-big { width: 16px; height: 16px; }
+
+  /* ---------- Priority bands ---------- */
+  .band { display: flex; align-items: center; gap: 8px; margin: 20px 0 10px; font-family: var(--mono); font-weight: 700; font-size: 11.5px; letter-spacing: 1px; text-transform: uppercase; }
+  .band:first-child { margin-top: 4px; }
+  .band .ico { font-size: 13px; }
+  .band .lb { color: var(--ink); }
+  .band .ct { margin-left: 6px; color: #fff; background: var(--slate); border-radius: 999px; font-size: 10px; padding: 1px 8px; }
+  .band-critical .lb { color: var(--red); } .band-critical .ct { background: var(--red); }
+  .band-important .lb { color: var(--orange-deep); } .band-important .ct { background: var(--orange); }
+  .band-quickwin .lb { color: var(--green); } .band-quickwin .ct { background: var(--green); }
+  .band-waiting .lb { color: var(--slate); } .band-waiting .ct { background: var(--slate); }
+  .prio .body .next { margin-top: 6px; font-size: 12.5px; color: var(--ink); }
+  .prio .body .next b { color: var(--royal); font-weight: 700; }
+  .effort { font-family: var(--mono); font-size: 10px; font-weight: 600; color: var(--slate); background: var(--bg-soft); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+  details.draft { margin-top: 9px; }
+  details.draft > summary { cursor: pointer; font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--royal); list-style: none; display: inline-flex; align-items: center; gap: 5px; }
+  details.draft > summary::-webkit-details-marker { display: none; }
+  details.draft > summary::before { content: "▸"; font-size: 9px; }
+  details.draft[open] > summary::before { content: "▾"; }
+  .draft-body { margin-top: 7px; background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; padding: 11px 13px; font-size: 12.5px; color: var(--ink); white-space: pre-wrap; line-height: 1.55; }
+  .draft-body .dto { display: block; color: var(--slate); font-weight: 600; margin-bottom: 6px; font-size: 11px; }
+
+  /* ---------- Dense priority queue ---------- */
+  .qqueue { display: flex; flex-direction: column; gap: 6px; }
+  .qrow-details { border: 1px solid var(--line-soft); border-left: 3px solid var(--u, var(--blue)); border-radius: var(--radius-sm); background: var(--bg-soft); }
+  .qrow-summary { display: grid; grid-template-columns: 8px 1fr auto auto 14px; gap: 10px; align-items: center; padding: 9px 12px; cursor: pointer; list-style: none; font-size: 12.5px; }
+  .qrow-summary::-webkit-details-marker { display: none; }
+  .qrow-summary::after { content: "▸"; font-size: 9px; color: var(--dim); justify-self: end; }
+  .qrow-details[open] .qrow-summary::after { content: "▾"; }
+  .qrow-summary .stripe { width: 8px; height: 8px; border-radius: 50%; background: var(--u, var(--blue)); }
+  .qrow-summary .qtitle { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qrow-summary .qkey { font-family: var(--mono); font-weight: 600; color: var(--royal); margin-right: 2px; }
+  .qrow-summary .qnext { color: var(--dim); font-size: 11.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+  .qrow-body { padding: 4px 14px 12px 30px; }
+  .qrow-body .why { color: var(--slate); font-size: 12.5px; margin: 4px 0; line-height: 1.5; }
+  .qrow-body .next { font-size: 12.5px; color: var(--ink); margin: 4px 0; }
+  .qrow-body .next b { color: var(--royal); font-weight: 700; }
+  .qrow-body .refs { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  @media (max-width: 760px) { .qrow-summary .qnext { display: none; } .qrow-summary { grid-template-columns: 8px 1fr auto 14px; } }
+
+  .type-tag { font-family: var(--mono); font-size: 9.5px; font-weight: 700; letter-spacing: .3px; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+  .type-tag.type-cs { color: var(--blue); background: var(--blue-soft); }
+  .type-tag.type-co { color: var(--slate); background: var(--slate-soft); }
+  .type-tag.type-other { color: var(--slate); background: var(--bg-soft); border: 1px solid var(--line); }
+  .type-tag.type-slack { color: var(--dim); background: var(--bg-soft); border: 1px solid var(--line); }
+
+  /* ---------- Top 3 ---------- */
+  ol.top3 { list-style: none; margin: 0; padding: 0; }
+  ol.top3 li { display: grid; grid-template-columns: 26px 1fr; gap: 11px; align-items: start; padding: 11px 0; border-top: 1px solid var(--line-soft); }
+  ol.top3 li:first-child { border-top: none; padding-top: 2px; }
+  ol.top3 .n { font-family: var(--head); font-weight: 800; font-size: 12px; color: #fff; background: var(--orange); border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; }
+  ol.top3 .tx { color: var(--ink); font-size: 13px; line-height: 1.45; }
+
+  /* ---------- Triage ---------- */
+  .triage-group { margin-bottom: 14px; }
+  .triage-group h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-family: var(--mono); font-size: 11px; letter-spacing: .5px; text-transform: uppercase; font-weight: 700; color: var(--tgc, var(--slate)); }
+  .triage-group h4 .ct { margin-left: auto; color: var(--dim); font-weight: 600; }
+  .tg-me { --tgc: var(--orange-deep); } .tg-sla { --tgc: var(--red); } .tg-stall { --tgc: var(--red); } .tg-cust { --tgc: var(--slate); } .tg-int { --tgc: var(--blue); }
+  .tchip { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line-soft); font-size: 12px; }
+  .tchip > a { font-family: var(--mono); font-weight: 600; color: var(--royal); text-decoration: none; white-space: nowrap; }
+  .tchip .sm { color: var(--slate); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .tchip .tsla { color: var(--red); font-weight: 700; font-size: 10px; white-space: nowrap; }
+  .tmore { font-size: 10.5px; color: var(--dim); padding-top: 6px; }
+
+  /* ---------- Patterns ---------- */
+  .pattern { padding: 11px 0; border-top: 1px solid var(--line-soft); }
+  .pattern:first-child { border-top: none; padding-top: 0; }
+  .pattern .pt { font-family: var(--head); font-weight: 600; color: var(--ink); font-size: 13px; }
+  .pattern .pd { color: var(--slate); font-size: 12px; margin-top: 3px; line-height: 1.5; }
+  .pattern .refs { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 6px; }
+
+  /* ---------- Enriched row extras ---------- */
+  .row .main .meta .org { color: var(--blue); font-weight: 700; }
+  .row .main .meta .carrier { color: var(--slate); font-weight: 600; }
+  .row .main .meta .env-nonprod { color: var(--orange-deep); font-weight: 700; }
+  .row .main .meta .sentiment-negative { color: var(--red); font-weight: 700; }
+  .row .main .meta .due { color: var(--slate); font-weight: 700; }
+  .row .main .meta .due-over { color: var(--red); font-weight: 700; }
+  .row .lc { margin-top: 6px; font-size: 11px; color: var(--dim); }
+  .row .lc .needs { color: var(--orange-deep); font-weight: 700; }
+  .row .lc .mine { color: var(--green); font-weight: 600; }
+  .pill.sla-breached { color: var(--red); background: var(--red-soft); border-color: transparent; }
+  .pill.sla-risk { color: var(--orange-deep); background: var(--orange-soft); border-color: transparent; }
+  .pill.sla-ok { color: var(--green); background: var(--green-soft); border-color: transparent; }
+
+  a { color: var(--royal); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #d3d9e2; border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: #c2cad6; }
+  ::-webkit-scrollbar-track { background: transparent; }
+</style>
+
+<button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode">◐</button>
+
+<div class="wrap" id="app">
+  <div class="standby">
+    <span class="led off led-big"></span>
+    <div class="big">STANDBY</div>
+    <div class="msg">Initialising console…</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var root = document.documentElement;
+  var btn = document.getElementById("themeToggle");
+  var KEY = "dr-theme";
+  function paint(theme) {
+    btn.textContent = theme === "dark" ? "◑" : "◐";
+    btn.setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
+  }
+  paint(root.getAttribute("data-theme") || "light");
+  btn.addEventListener("click", function () {
+    var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    localStorage.setItem(KEY, next);
+    paint(next);
+  });
+})();
+</script>
+<script src="data.js"></script>
+<script>
+/* ================================================================
+   RENDER ENGINE — defensive. A failure in one panel must never
+   blank the page. Missing data.js -> STANDBY console (not blank).
+   ================================================================ */
+(function () {
+  "use strict";
+  var $app = document.getElementById("app");
+
+  // ---------- tiny helpers ----------
+  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]; }); }
+  // Prettify Slack markup: <url|label> -> label, <@U..|Name> -> @Name, <#C..|chan> -> #chan, <mailto:x|x> -> x
+  function fmtSlack(s) {
+    if (!s) return "";
+    s = String(s).replace(/<([@#!])?([^>|]*)\|([^>]+)>/g, function (m, pfx, ref, label) {
+      return pfx === "@" ? "@" + label : pfx === "#" ? "#" + label : label;
+    });
+    s = s.replace(/<([@#!])?([^>|]+)>/g, function (m, pfx, ref) {
+      if (pfx === "@") return "@" + ref; if (pfx === "#") return "#" + ref;
+      return ref.indexOf("mailto:") === 0 ? ref.slice(7) : ref;
+    });
+    return s;
+  }
+  function num(n) { return (n == null || isNaN(n)) ? "—" : String(n); }
+  function pct(a, b) { return b > 0 ? Math.round((a / b) * 100) : 0; }
+
+  function statusClass(s) {
+    s = (s || "").toLowerCase();
+    if (/progress|review|doing/.test(s)) return "st-progress";
+    if (/block|impede|hold|wait/.test(s)) return "st-blocked";
+    if (/to ?do|open|backlog|new|triage/.test(s)) return "st-todo";
+    return "st";
+  }
+  function priClass(p) { return "pri-" + (p || "None").replace(/\s+/g, ""); }
+  function ageClass(d) { d = +d || 0; return d >= 45 ? "ancient" : d >= 21 ? "old" : ""; }
+
+  // ---------- fatal standby ----------
+  function standby(title, msg, warn) {
+    $app.innerHTML = "";
+    var s = el("div", "standby");
+    s.appendChild(el("span", "led " + (warn ? "warn" : "off") + " led-big"));
+    s.appendChild(el("div", "big", esc(title)));
+    s.appendChild(el("div", "msg", esc(msg)));
+    $app.appendChild(s);
+  }
+
+  // ---------- safe panel wrapper ----------
+  // renderFn returns a DOM node for the panel body; if it throws we show a fault card
+  function panel(colClass, accent, name, src, rightHtml, renderFn, grow, bodyClass) {
+    var p = el("div", "panel " + colClass);
+    p.style.setProperty("--accent", accent);
+    var head = el("div", "phead");
+    head.appendChild(el("span", "dot"));
+    head.appendChild(el("h2", null, esc(name)));
+    if (src) head.appendChild(el("span", "src", "// " + esc(src)));
+    var rt = el("div", "rt"); if (rightHtml) rt.innerHTML = rightHtml; head.appendChild(rt);
+    p.appendChild(head);
+    var body = el("div", "pbody" + (grow ? "" : " scroll") + (bodyClass ? " " + bodyClass : ""));
+    try {
+      var content = renderFn();
+      if (content) body.appendChild(content);
+    } catch (e) {
+      body.innerHTML = '<div class="fault-note">▲ PANEL FAULT<br>' + esc(String(e && e.message || e)) + "</div>";
+    }
+    p.appendChild(body);
+    return p;
+  }
+
+  function sourceStale(src) {
+    if (!src) return false;
+    return src.status !== "online";
+  }
+
+  // renders an offline/stale banner into a body, returns true if source is down
+  function guardSource(src, container, lastLabel) {
+    if (!src || src.status === "online") return false;
+    var n = el("div", "offline-note");
+    n.innerHTML = '<div class="big">◍ SOURCE OFFLINE</div>' +
+      esc(src.error || "No uplink to " + (src.label || "source")) +
+      (lastLabel ? '<div style="color:var(--dim);margin-top:8px;font-size:10px">LAST GOOD SYNC: ' + esc(lastLabel) + "</div>" : "");
+    container.appendChild(n);
+    return true;
+  }
+
+  // ---------- telemetry tiles ----------
+  function tile(label, value, unit, mod, accent) {
+    var t = el("div", "tile" + (mod ? " " + mod : ""));
+    if (accent) t.style.setProperty("--accent", accent);
+    t.appendChild(el("div", "k", esc(label)));
+    t.appendChild(el("div", "v", value === "" || value == null ? "—" : esc(value)));
+    if (unit) t.appendChild(el("div", "u", esc(unit)));
+    return t;
+  }
+
+  // ---------- distribution bars ----------
+  function distBlock(title, obj, colorMap, total) {
+    var wrap = el("div");
+    if (title) wrap.appendChild(el("div", "subhead", esc(title)));
+    var d = el("div", "dist");
+    var entries = Object.keys(obj || {}).map(function (k) { return [k, obj[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
+    var max = entries.reduce(function (m, e) { return Math.max(m, e[1]); }, 0) || 1;
+    entries.forEach(function (e) {
+      var row = el("div", "barrow");
+      row.appendChild(el("div", "lab", esc(e[0])));
+      var track = el("div", "track");
+      var fill = el("div", "fill");
+      fill.style.width = Math.max(4, pct(e[1], max)) + "%";
+      var c = colorMap && colorMap(e[0]); if (c) fill.style.setProperty("--c", c);
+      track.appendChild(fill); row.appendChild(track);
+      row.appendChild(el("div", "n", num(e[1])));
+      d.appendChild(row);
+    });
+    wrap.appendChild(d);
+    return wrap;
+  }
+
+  // ================= MAIN =================
+  function renderAll(data) {
+    $app.innerHTML = "";
+
+    var sources = data.sources || {};
+    var panels = data.panels || {};
+    var jira = sources.jira, slack = sources.slack, oncall = sources.oncall, tasksSrc = sources.tasks;
+
+    // ---- Command bar ----
+    var anyOff = Object.keys(sources).some(function (k) { return sources[k].status !== "online"; });
+    var allOff = Object.keys(sources).length > 0 && Object.keys(sources).every(function (k) { return sources[k].status !== "online"; });
+    var sysState = allOff ? "offline" : anyOff ? "degraded" : "nominal";
+    var sysLabel = allOff ? "ALL SYSTEMS OFFLINE" : anyOff ? "DEGRADED" : "ALL SYSTEMS NOMINAL";
+
+    var bar = el("div", "cmdbar");
+    var brand = el("div", "brand");
+    brand.innerHTML = '<span class="logo">◆ DAILY REVIEW</span><span class="sub">Mission Control</span>';
+    bar.appendChild(brand);
+    bar.appendChild(el("div", "spacer"));
+
+    var badge = el("div", "sysbadge " + sysState);
+    badge.innerHTML = '<span class="led ' + (sysState === "nominal" ? "on" : sysState === "degraded" ? "warn" : "off") + '"></span>' + sysLabel;
+    bar.appendChild(badge);
+
+    var op = data.operator || {};
+    var mOp = el("div", "metric"); mOp.innerHTML = '<span class="k">Operator</span><span class="v">' + esc(op.name || "—") + "</span>";
+    bar.appendChild(mOp);
+
+    var mData = el("div", "metric");
+    mData.innerHTML = '<span class="k">Data Sync</span><span class="v" id="dataAge">' + esc(data.generatedAtLabel || "—") + "</span>";
+    bar.appendChild(mData);
+
+    var mClock = el("div", "metric");
+    mClock.innerHTML = '<span class="k">Mission Clock · UTC+1</span><span class="v clock" id="clk">--:--:--</span>';
+    bar.appendChild(mClock);
+    $app.appendChild(bar);
+
+    // ---- Telemetry (analyst summary strip) ----
+    var tel = el("div", "telemetry");
+    var at = panels.assignedTickets, sum = data.summary || {}, cnt = (at && at.counts) || {};
+    var jOn = jira && jira.status === "online";
+    function jv(v) { return jOn ? num(v) : "OFF"; }
+    tel.appendChild(tile("Open Tickets", jv(at && at.total), "assigned · unresolved", (jOn && at && at.total >= 15 ? "warn" : ""), "var(--cyan)"));
+    tel.appendChild(tile("Actionable Today", jv(sum.actionableToday), "waiting on you", (jOn && sum.actionableToday > 0 ? "warn" : "good"), "var(--amber)"));
+    tel.appendChild(tile("Overdue", jv(cnt.overdue), "past due date", (jOn && cnt.overdue > 0 ? "alert" : "good"), "var(--red)"));
+    tel.appendChild(tile("SLA At-Risk", jv(sum.slaAtRisk), "breached / <4h", (jOn && sum.slaAtRisk > 0 ? "alert" : "good"), "var(--red)"));
+    tel.appendChild(tile("Waiting · Customer", jv(sum.waitingCustomer), "ball with them", "", "var(--violet)"));
+    tel.appendChild(tile("Waiting · Internal", jv(sum.waitingInternal), "other teams", "", "var(--blue)"));
+    tel.appendChild(tile("Workload", jOn ? (sum.workload || "—") : "OFF", "today's load", (sum.workload === "Heavy" ? "alert" : sum.workload === "Moderate" ? "warn" : "good"), "var(--green)"));
+    $app.appendChild(tel);
+
+    // ---- Grid ----
+    var grid = el("div", "grid");
+
+    // TODAY'S PRIORITIES (col-8) — banded hero with next action / effort / drafts
+    grid.appendChild(panel("col-8", "var(--amber)", "Today's Priorities", "cross-source", "", function () {
+      var b = data.briefing;
+      var body = el("div", "briefing");
+      if (!b) { body.innerHTML = '<div class="empty-note">NO BRIEFING GENERATED</div>'; return body; }
+      if (b.lede || b.summary) body.appendChild(el("div", "lede", (b.lede || b.summary)));
+      var BANDS = [
+        { key: "critical", ico: "🔴", label: "Critical · do first" },
+        { key: "important", ico: "🟠", label: "Important · today" },
+        { key: "quickwin", ico: "🟢", label: "Quick wins" },
+        { key: "waiting", ico: "⏳", label: "Waiting · nudge others" }
+      ];
+      // tickets always take priority: within a band, jira-backed items sort
+      // before Slack-only ones (stable — Array.sort preserves original order
+      // among equals).
+      function ticketMeta(p) {
+        var jiraRef = (p.refs || []).filter(function (r) { return r.type === "jira"; })[0];
+        if (!jiraRef) return { isTicket: false };
+        var m = /^([A-Z]+)-/.exec(jiraRef.label || "");
+        return { isTicket: true, proj: m ? m[1] : "", key: jiraRef.label };
+      }
+      var prios = (b.priorities || []).slice();
+      var placed = 0;
+      BANDS.forEach(function (bnd) {
+        var items = prios.filter(function (p) { return (p.band || "important") === bnd.key; });
+        if (!items.length) return;
+        items.sort(function (a, c) {
+          var ta = ticketMeta(a).isTicket, tc = ticketMeta(c).isTicket;
+          return ta === tc ? 0 : ta ? -1 : 1;
+        });
+        placed += items.length;
+        var h = el("div", "band band-" + bnd.key);
+        h.innerHTML = '<span class="ico">' + bnd.ico + '</span><span class="lb">' + esc(bnd.label) + '</span><span class="ct">' + items.length + '</span>';
+        body.appendChild(h);
+        var q = el("div", "qqueue");
+        items.forEach(function (p) {
+          var meta = ticketMeta(p);
+          // CS = customer issue tickets, CO = configuration/carrier-onboarding
+          // tickets — surfaced as a type tag so the two read as distinct kinds
+          // of work, not one undifferentiated ticket pile.
+          var typeCls = meta.isTicket ? (meta.proj === "CS" ? "type-cs" : meta.proj === "CO" ? "type-co" : "type-other") : "type-slack";
+          var typeLabel = meta.isTicket ? (meta.proj || "TICKET") : "SLACK";
+          var refs = (p.refs || []).map(function (r) {
+            var cls = r.type === "jira" ? "jira" : r.type === "slack" ? "slack" : "src";
+            return r.url ? '<a class="tag ' + cls + '" href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.label) + "</a>"
+                         : '<span class="tag ' + cls + '">' + esc(r.label) + "</span>";
+          }).join("");
+          var draft = (p.draft && p.draft.body)
+            ? '<details class="draft"><summary>Draft reply</summary><div class="draft-body">' +
+              (p.draft.to ? '<span class="dto">To: ' + esc(p.draft.to) + "</span>" : "") + esc(p.draft.body) + "</div></details>"
+            : "";
+          var det = el("details", "qrow-details u-" + (p.urgency || "normal"));
+          det.innerHTML =
+            '<summary class="qrow-summary">' +
+              '<span class="stripe"></span>' +
+              '<span class="qtitle">' + (meta.key ? '<span class="qkey">' + esc(meta.key) + '</span> ' : "") + esc(p.title) + '</span>' +
+              '<span class="qnext">' + (p.nextAction ? esc(p.nextAction) : "") + '</span>' +
+              '<span class="type-tag ' + typeCls + '">' + esc(typeLabel) + '</span>' +
+            '</summary>' +
+            '<div class="qrow-body">' +
+              (p.why ? '<div class="why">' + esc(p.why) + "</div>" : "") +
+              (p.nextAction ? '<div class="next"><b>Next:</b> ' + esc(p.nextAction) + "</div>" : "") +
+              (p.effort ? '<span class="effort">⏱ ' + esc(p.effort) + "</span>" : "") +
+              (refs ? '<div class="refs">' + refs + "</div>" : "") + draft +
+            "</div>";
+          q.appendChild(det);
+        });
+        body.appendChild(q);
+      });
+      if (!placed) body.appendChild(el("div", "empty-note", "◇ NO PRIORITIES SET"));
+      return body;
+    }, true));
+
+    // RIGHT STACK (col-4): On-Call + Slack Follow-ups + My Tasks + Top 3 + Systems.
+    // Slack Follow-ups and My Tasks live here (not in a separate lower row) so
+    // they're on par with On-Call — visible at the top, not buried below the
+    // ticket-detail panels.
+    var rightCol = el("div", "col-4 stackcol");
+    // On-Call is a shift reminder, not an alarm — only the alerts sub-list
+    // (real, open incidents) earns red; the rota itself stays calm/neutral.
+    rightCol.appendChild(panel("", "var(--cyan)", "On-Call", "reminder", "", function () {
+      var body = el("div");
+      if (guardSource(oncall, body, oncall && oncall.lastSync)) return body;
+      var oc = panels.oncall || {};
+      var windows = oc.windows || [];
+      function hhmm(iso) {
+        if (!iso) return "—";
+        var d = new Date(iso);
+        return isNaN(d) ? "—" : d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+      }
+      if (!windows.length) {
+        body.appendChild(el("div", "empty-note", "◇ NO ROTA DATA"));
+      } else {
+        windows.forEach(function (w) {
+          var row = el("div", "sysrow " + (w.active ? "on" : "pending"));
+          var when = w.active ? "ON NOW · until " + hhmm(w.endsAt) : "FROM " + hhmm(w.startsAt);
+          row.innerHTML = '<span class="led ' + (w.active ? "on" : "pending") + '"></span><div><div class="nm">' +
+            esc(w.responderName) + "</div><div class=\"dt\">" + esc(w.rotationName) + "</div></div>" +
+            '<div class="stt">' + esc(when) + "</div>";
+          body.appendChild(row);
+        });
+        body.appendChild(el("div", "footline", esc(oc.scheduleName || "On-call rota")));
+      }
+
+      var alerts = oc.alerts || [];
+      if (!alerts.length) {
+        body.appendChild(el("div", "empty-note", "◇ NO OPEN ALERTS"));
+      } else {
+        var rows = el("div", "rows");
+        alerts.forEach(function (a) {
+          var row = el("div", "row");
+          var ref = a.tinyId || a.id;
+          var link = a.url ? '<a class="key" href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(ref) + "</a>" : esc(ref);
+          var pillCls = a.status === "open" ? "sla-breached" : "sla-risk";
+          row.innerHTML = link +
+            '<div class="main"><div class="s">' + esc(a.title) + "</div></div>" +
+            '<span class="pill ' + pillCls + '">' + esc((a.status || "").toUpperCase()) + "</span>";
+          rows.appendChild(row);
+        });
+        body.appendChild(rows);
+        if (oc.alertOverflowCount) body.appendChild(el("div", "footline", "+ " + oc.alertOverflowCount + " more"));
+      }
+      return body;
+    }));
+    rightCol.appendChild(panel("", "var(--violet)", "Slack Follow-ups", "slack", srcRt(slack), function () {
+      var body = el("div");
+      if (guardSource(slack, body, slack && slack.lastSync)) return body;
+      var d = panels.slackFollowups;
+      if (!d || !d.items || !d.items.length) { body.appendChild(el("div", "empty-note", "◇ INBOX ZERO — NO OPEN LOOPS")); return body; }
+      var rows = el("div", "rows");
+      d.items.forEach(function (m) {
+        var row = el("div", "row");
+        var urg = m.urgency === "critical" ? "pri-High" : m.urgency === "high" ? "pri-Medium" : "st";
+        row.innerHTML =
+          '<a class="key" style="color:var(--royal)" href="' + esc(m.permalink || "#") + '" target="_blank" rel="noopener">✉</a>' +
+          '<div class="main"><div class="s">' + esc(m.need || m.text) + "</div>" +
+          '<div class="meta"><span class="who">@' + esc(m.fromName || "?") + "</span>" +
+          '<span>' + esc(m.channel || "DM") + "</span>" +
+          (m.date ? "<span>" + esc(m.date) + "</span>" : "") + "</div>" +
+          (m.text && m.need ? '<div class="snip">' + esc(m.text) + "</div>" : "") + "</div>" +
+          '<div class="rt"><span class="pill ' + urg + '">' + esc(m.urgency || "follow up") + "</span></div>";
+        rows.appendChild(row);
+      });
+      body.appendChild(rows);
+      return body;
+    }, false, "short"));
+    rightCol.appendChild(panel("", "var(--violet)", "My Tasks", "tasks", srcRt(tasksSrc), function () {
+      var body = el("div");
+      if (guardSource(tasksSrc, body, tasksSrc && tasksSrc.lastSync)) return body;
+      var d = panels.tasks;
+      if (!d || !d.items || !d.items.length) { body.appendChild(el("div", "empty-note", "◇ NO OUTSTANDING TASKS")); return body; }
+      var rows = el("div", "rows");
+      d.items.forEach(function (t) {
+        var row = el("div", "row");
+        row.innerHTML =
+          '<span class="key" style="color:var(--violet)">☐</span>' +
+          '<div class="main"><div class="s">' + esc(t.text) + "</div>" +
+          '<div class="meta">' +
+          (t.dueLabel ? '<span>due ' + esc(t.dueLabel) + "</span>" : "") + "</div></div>" +
+          '<div class="rt">' + (t.overdue ? '<span class="pill pri-High">overdue</span>' : (t.dueLabel ? '<span class="pill st-todo">upcoming</span>' : "")) + "</div>";
+        rows.appendChild(row);
+      });
+      body.appendChild(rows);
+      return body;
+    }, false, "short"));
+    rightCol.appendChild(panel("", "var(--amber)", "Top 3 Before End of Day", "focus", "", function () {
+      var b = data.briefing || {};
+      var body = el("div");
+      var t3 = b.top3 || [];
+      if (!t3.length) { body.appendChild(el("div", "empty-note", "◇ TOP 3 NOT SET")); return body; }
+      var ol = el("ol", "top3");
+      t3.forEach(function (item, i) {
+        var r = item.ref;
+        var refHtml = r && r.url ? ' <a class="tag jira" href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.label) + "</a>"
+                    : (r && r.label ? ' <span class="tag src">' + esc(r.label) + "</span>" : "");
+        var li = el("li");
+        li.innerHTML = '<span class="n">' + (i + 1) + '</span><span class="tx">' + esc(item.label) + refHtml + "</span>";
+        ol.appendChild(li);
+      });
+      body.appendChild(ol);
+      return body;
+    }));
+    rightCol.appendChild(panel("", "var(--green)", "Systems Status", "uplink", "", function () {
+      var body = el("div");
+      var box = el("div", "systems");
+      Object.keys(sources).forEach(function (k) {
+        var s = sources[k];
+        var on = s.status === "online";
+        var r = el("div", "sysrow " + (on ? "on" : "off"));
+        r.innerHTML =
+          '<span class="led ' + (on ? "on" : "off") + '"></span>' +
+          '<div><div class="nm">' + esc(s.label || k) + "</div>" +
+          '<div class="dt">' + (on ? "LAST SYNC " + esc(s.lastSync || "—") : "NO UPLINK") + "</div>" +
+          (!on && s.error ? '<div class="err">▲ ' + esc(s.error) + "</div>" : "") + "</div>" +
+          '<div class="stt">' + (on ? "● ONLINE" : "○ OFFLINE") + "</div>";
+        box.appendChild(r);
+      });
+      body.appendChild(box);
+      body.appendChild(el("div", "footline", "REFRESH · /refresh-dashboard · AUTO EVERY MORNING · EUROPE/LONDON"));
+      return body;
+    }));
+    grid.appendChild(rightCol);
+
+    // ASSIGNED TICKETS (col-8) — enriched rows
+    grid.appendChild(panel("col-8", "var(--cyan)", "My Assigned Tickets", "jira", srcRt(jira), function () {
+      var body = el("div");
+      if (guardSource(jira, body, jira && jira.lastSync)) return body;
+      var d = panels.assignedTickets;
+      if (!d || !d.tickets || !d.tickets.length) { body.appendChild(el("div", "empty-note", "◇ NO OPEN TICKETS ASSIGNED — ALL CLEAR")); return body; }
+
+      // distributions
+      var cols = el("div"); cols.style.display = "grid"; cols.style.gridTemplateColumns = "1fr 1fr"; cols.style.gap = "18px";
+      cols.appendChild(distBlock("By Status", d.by_status, function (k) { var c = statusClass(k); return c === "st-progress" ? "var(--blue)" : c === "st-blocked" ? "var(--red)" : c === "st-todo" ? "var(--orange)" : "var(--slate)"; }));
+      cols.appendChild(distBlock("By Priority", d.by_priority, function (k) { return /High|Highest/.test(k) ? "var(--red)" : /Medium/.test(k) ? "var(--orange)" : "var(--slate)"; }));
+      body.appendChild(cols);
+      body.appendChild(el("div", "divider"));
+      body.appendChild(el("div", "subhead", "Queue · newest activity first"));
+
+      var rows = el("div", "rows");
+      d.tickets.forEach(function (t) {
+        var row = el("div", "row");
+        var age = t.ageDaysSinceUpdate;
+        var fl = t.flags || {};
+        var sla = t.sla || {};
+        var slaPill = (sla.state && sla.state !== "none")
+          ? '<span class="pill sla-' + (sla.state === "breached" ? "breached" : sla.state === "at_risk" ? "risk" : "ok") + '">SLA ' + esc(sla.label || sla.state) + "</span>" : "";
+        var lc = t.lastComment;
+        var lcLine = lc ? '<div class="lc">💬 ' + esc(lc.author || "?") + " · " + esc(lc.date || "") +
+          (lc.needsReply ? ' <span class="needs">⟳ needs your reply</span>' : (lc.byMe ? ' <span class="mine">· you replied last</span>' : "")) + "</div>" : "";
+        row.innerHTML =
+          '<a class="key" href="' + esc(t.url) + '" target="_blank" rel="noopener">' + esc(t.key) + "</a>" +
+          '<div class="main"><div class="s">' + esc(t.summary) + "</div>" +
+          '<div class="meta">' +
+          (t.org ? '<span class="org">🏢 ' + esc(t.org) + "</span>" : "") +
+          (t.carrier ? '<span class="carrier">🚚 ' + esc(t.carrier) + "</span>" : "") +
+          (t.environment && t.environment !== "Production" ? '<span class="env-nonprod">⚠ ' + esc(t.environment) + "</span>" : "") +
+          (t.sentiment && /neg/i.test(t.sentiment) ? '<span class="sentiment-negative">☹ ' + esc(t.sentiment) + "</span>" : "") +
+          "<span>" + esc(t.projectKey || t.project || "") + "</span>" +
+          (t.issuetype ? "<span>" + esc(t.issuetype) + "</span>" : "") +
+          (t.duedate ? '<span class="' + (fl.overdue ? "due-over" : "due") + '">' + (fl.overdue ? "OVERDUE " : "DUE ") + esc(t.duedate) + "</span>" : "") +
+          (t.linksCount ? "<span>🔗 " + num(t.linksCount) + "</span>" : "") +
+          (t.openSubtasks ? "<span>☑ " + num(t.openSubtasks) + " open</span>" : "") +
+          '<span class="age ' + ageClass(age) + '">◷ ' + num(age) + "d idle</span></div>" +
+          lcLine + "</div>" +
+          '<div class="rt">' + slaPill +
+          '<span class="pill ' + priClass(t.priority) + '">' + esc(t.priority || "—") + "</span>" +
+          '<span class="pill ' + statusClass(t.status) + '">' + esc(t.status || "—") + "</span></div>";
+        rows.appendChild(row);
+      });
+      body.appendChild(rows);
+      return body;
+    }));
+
+    // TRIAGE (col-4) — who's it waiting on
+    grid.appendChild(panel("col-4", "var(--violet)", "Triage · Who's It Waiting On", "jira", srcRt(jira), function () {
+      var body = el("div");
+      if (guardSource(jira, body, jira && jira.lastSync)) return body;
+      var tg = data.triage;
+      if (!tg) { body.appendChild(el("div", "empty-note", "◇ NO TRIAGE DATA")); return body; }
+      var groups = [
+        { k: "waitingMe", label: "Waiting on you", cls: "tg-me" },
+        { k: "slaRisk", label: "SLA risk", cls: "tg-sla" },
+        { k: "stalled", label: "Stalled · 10+ working days", cls: "tg-stall" },
+        { k: "waitingCustomer", label: "Waiting on customer", cls: "tg-cust" },
+        { k: "waitingInternal", label: "Waiting on another team", cls: "tg-int" }
+      ];
+      var any = false;
+      groups.forEach(function (g) {
+        var list = tg[g.k] || [];
+        if (!list.length) return;
+        any = true;
+        var wrap = el("div", "triage-group " + g.cls);
+        wrap.innerHTML = '<h4>' + esc(g.label) + '<span class="ct">' + list.length + "</span></h4>";
+        list.slice(0, 8).forEach(function (it) {
+          var chip = el("div", "tchip");
+          chip.innerHTML = '<a href="' + esc(it.url || "#") + '" target="_blank" rel="noopener">' + esc(it.key) + "</a>" +
+            '<span class="sm">' + esc(it.summary || "") + "</span>" +
+            (it.slaLabel && it.slaState && it.slaState !== "none" && it.slaState !== "ok" ? '<span class="tsla">' + esc(it.slaLabel) + "</span>" : "");
+          wrap.appendChild(chip);
+        });
+        if (list.length > 8) wrap.appendChild(el("div", "tmore", "+ " + (list.length - 8) + " more"));
+        body.appendChild(wrap);
+      });
+      if (!any) body.appendChild(el("div", "empty-note", "◇ QUEUE CLEAR"));
+      return body;
+    }));
+
+    // JIRA MENTIONS (col-6) — Jira blue
+    grid.appendChild(panel("col-6", "var(--cyan)", "Comment Tags · You Were Mentioned", "jira", srcRt(jira), function () {
+      var body = el("div");
+      if (guardSource(jira, body, jira && jira.lastSync)) return body;
+      var d = panels.mentions;
+      if (!d || !d.mentions || !d.mentions.length) { body.appendChild(el("div", "empty-note", "◇ NO RECENT COMMENT TAGS")); return body; }
+      var rows = el("div", "rows");
+      d.mentions.forEach(function (m) {
+        var row = el("div", "row");
+        row.innerHTML =
+          '<a class="key" href="' + esc(m.url) + '" target="_blank" rel="noopener">' + esc(m.key) + "</a>" +
+          '<div class="main"><div class="s">' + esc(m.summary) + "</div>" +
+          '<div class="meta"><span class="who">' + esc(m.mentionedBy || "?") + "</span>" +
+          (m.mentionDate ? "<span>" + esc(m.mentionDate) + "</span>" : "") +
+          (m.projectKey ? "<span>" + esc(m.projectKey) + "</span>" : "") + "</div>" +
+          (m.snippet ? '<div class="snip">“' + esc(m.snippet) + "”</div>" : "") + "</div>" +
+          '<div class="rt"><span class="pill ' + priClass(m.priority) + '">' + esc(m.priority || "—") + "</span>" +
+          '<span class="pill ' + statusClass(m.status) + '">' + esc(m.status || "—") + "</span></div>";
+        rows.appendChild(row);
+      });
+      body.appendChild(rows);
+      return body;
+    }));
+
+    // PATTERNS (col-4) — batch opportunities & risks
+    grid.appendChild(panel("col-6", "var(--amber)", "Patterns & Batch Opportunities", "analysis", "", function () {
+      var body = el("div");
+      var pats = data.patterns || [];
+      if (!pats.length) { body.appendChild(el("div", "empty-note", "◇ NO PATTERNS DETECTED")); return body; }
+      pats.forEach(function (p) {
+        var refs = (p.refs || []).map(function (r) {
+          return r.url ? '<a class="tag jira" href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.label) + "</a>"
+                       : '<span class="tag src">' + esc(r.label) + "</span>";
+        }).join("");
+        var d = el("div", "pattern");
+        d.innerHTML = '<div class="pt">' + esc(p.title) + "</div>" +
+          (p.detail ? '<div class="pd">' + esc(p.detail) + "</div>" : "") +
+          (refs ? '<div class="refs">' + refs + "</div>" : "");
+        body.appendChild(d);
+      });
+      return body;
+    }));
+
+    $app.appendChild(grid);
+
+    startClock(data);
+  }
+
+  function srcRt(src) {
+    if (!src) return "";
+    var on = src.status === "online";
+    return '<span class="led ' + (on ? "on" : "off") + '"></span><span>' + (on ? "ONLINE" : "OFFLINE") + "</span>";
+  }
+
+  // live mission clock (Europe/London) + data-age freshness
+  function startClock(data) {
+    var clk = document.getElementById("clk");
+    function tick() {
+      try {
+        var now = new Date();
+        var t = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(now);
+        if (clk) clk.textContent = t;
+      } catch (e) { if (clk) clk.textContent = new Date().toTimeString().slice(0, 8); }
+    }
+    tick();
+    setInterval(tick, 1000);
+
+    // freshness badge
+    try {
+      if (data.generatedAt) {
+        var ageMs = Date.now() - new Date(data.generatedAt).getTime();
+        var ageEl = document.getElementById("dataAge");
+        if (ageEl && ageMs > 24 * 3600 * 1000) {
+          ageEl.style.color = "var(--orange-deep)";
+          ageEl.textContent = (data.generatedAtLabel || "") + " · STALE";
+        }
+      }
+    } catch (e) {}
+  }
+
+  // ---------- boot ----------
+  try {
+    var data = window.DASHBOARD_DATA;
+    if (!data) { standby("NO DATA UPLINK", "data.js did not load. Run /refresh-dashboard to regenerate the data feed.", false); return; }
+    if (typeof data !== "object") { standby("DATA FAULT", "data.js is malformed.", true); return; }
+    renderAll(data);
+  } catch (e) {
+    standby("RENDER FAULT", "Console engine error: " + (e && e.message || e) + ". Data feed preserved — rerun refresh.", true);
+  }
+})();
+</script>

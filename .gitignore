@@ -1,0 +1,20 @@
+# OS
+.DS_Store
+
+# Secrets
+.env
+
+# Generated dashboard data (real Jira/Slack content)
+data.js
+
+# Python
+container/__pycache__/
+**/__pycache__/
+*.pyc
+
+# Logs
+container/log/
+*.log
+
+# Graphify knowledge graph output (regenerated via `graphify update .`)
+graphify-out/

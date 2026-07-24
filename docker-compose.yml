@@ -1,0 +1,23 @@
+services:
+  dailyreview:
+    build: ./container
+    container_name: dailyreview-refresh
+    env_file: .env
+    environment:
+      OUT_DIR: /out
+      STATE_DIR: /app/state
+      STAGING_DIR: /app/staging
+    volumes:
+      # data.js is published next to index.html (this repo root)
+      - ./:/out
+      # follow-up dedupe store (§9) — must survive restarts
+      - dailyreview-state:/app/state
+      # staged JSON kept for inspection/debugging between runs
+      - dailyreview-staging:/app/staging
+      # rotating log files (dailyreview.log) — persists across restarts, host-readable
+      - ./container/log:/app/log
+    restart: unless-stopped
+
+volumes:
+  dailyreview-state:
+  dailyreview-staging:
