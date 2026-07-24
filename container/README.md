@@ -19,17 +19,53 @@ structured OpenAI call for the briefing prose (`BRIEFING_MODE=llm`);
 | `build_data.py` | assembles staged JSON → `data.js` (C2); resilient, scrubs secrets |
 | `verify.js` | §10 sanity + credential-shape check; nonzero exit blocks publish |
 | `scheduler.py` / `entrypoint.sh` | `RUN_MODE=once` or `daily` at `REFRESH_TIME` |
+| `api_server.py` | control-plane sidecar (ADR002) — see below |
+| `lock.py` | shared refresh lock so the sidecar and the scheduler never run `orchestrator.py` at once |
+
+## Control-plane API (`dailyreview-api`, ADR002-006)
+
+A second, separate service (own container, `docker-compose.yml`'s
+`dailyreview-api`) that the browser talks to. It never runs the daily timer
+and never writes `data.js` — the refresh pipeline above is completely
+unaffected by it. Its only jobs:
+
+| Method + path | Does | ADR |
+|---|---|---|
+| `POST /refresh` | runs `orchestrator.py` on demand (holds the shared lock; no-ops with `{"alreadyRunning": true}` if a run is already in flight) | ADR002 |
+| `GET /status` | `{"status": "idle"\|"running", lastRunAt, lastExit}` | ADR002 |
+| `GET /state` | the full local UI-state snapshot below | ADR003 |
+| `POST /tasks/<ts>/complete` | marks a task done **locally** — never posts to the Slack thread | ADR004 |
+| `POST /tickets/<key>/dismiss` | hides a ticket from today's queue **locally** — never transitions the Jira ticket; resurfaces tomorrow if still open | ADR005 |
+| `POST /tasks` | creates a task; matches it against open tickets by carrier/org/key mention (deterministic, no LLM) | ADR006 |
+
+State lives in `state.db` (SQLite, in the same `dailyreview-state` volume as
+the follow-up dedupe store), owned exclusively by `api_server.py` —
+`build_data.py`/`orchestrator.py` never read or write it. `index.html`
+merges `data.js` + this state client-side on every render; if the API is
+down, `GET /state` calls fail soft and the page renders read-only from
+`data.js` alone.
+
+`POST /refresh` and the scheduler's daily timer share one lock
+(`lock.py`, a `flock()` on a file in `/app/state`) so they can't both run
+`orchestrator.py` concurrently — the timer blocks and waits its turn; a
+manual refresh that loses the race is skipped and reported back as
+`alreadyRunning`.
 
 ## Run
 
 ```sh
 cp .env.example .env        # fill in ATLASSIAN_API_TOKEN, SLACK_USER_TOKEN, OPENAI_API_KEY
-docker compose up -d --build
+docker compose up -d --build   # starts both dailyreview (scheduler) and dailyreview-api (sidecar)
 docker compose logs -f      # watch a run
 ```
 
 `data.js` is published atomically next to `index.html` (repo root is mounted
 as `/out`). One-off run: `docker compose run --rm -e RUN_MODE=once dailyreview`.
+
+`dailyreview-api` is a separate compose service and can be stopped/started
+independently of the refresh pipeline: `docker compose stop dailyreview-api`
+(the dashboard keeps working read-only) / `docker compose up -d dailyreview-api`.
+It listens on `API_PORT` (default `8788`).
 
 ## Logs
 
@@ -56,3 +92,7 @@ connection error, or bad response. Tune the timeout with `OPENAI_TIMEOUT`
 - Publish is an atomic `rename()` — the page can never observe a half-written feed.
 - The Slack handled-store (`/app/state/handled.json`, a named volume) stops
   answered follow-ups re-surfacing each morning.
+- `dailyreview-api` is the only writer of `state.db` and never writes
+  `data.js`; `orchestrator.py`/`build_data.py` are the only writer of
+  `data.js` and never read `state.db`. The two are combined only in
+  `index.html`, client-side.

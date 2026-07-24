@@ -18,6 +18,29 @@ services:
       - ./container/log:/app/log
     restart: unless-stopped
 
+  # Control-plane sidecar (ADR002) — the only thing the browser talks to.
+  # Reuses the dailyreview image/build; never runs the daily timer itself
+  # and never writes data.js — only orchestrates a manual refresh and owns
+  # the local state.db (ADR003) behind /refresh, /state, /tasks, /tickets.
+  dailyreview-api:
+    build: ./container
+    container_name: dailyreview-api
+    env_file: .env
+    entrypoint: ["python", "/app/api_server.py"]
+    environment:
+      OUT_DIR: /out
+      STATE_DIR: /app/state
+      API_PORT: "8788"
+    ports:
+      - "8788:8788"
+    volumes:
+      - ./:/out
+      # same state volume as dailyreview — shares the refresh lock (ADR002)
+      # and owns state.db (ADR003) here
+      - dailyreview-state:/app/state
+      - ./container/log:/app/log
+    restart: unless-stopped
+
 volumes:
   dailyreview-state:
   dailyreview-staging:

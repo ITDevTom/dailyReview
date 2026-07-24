@@ -12,6 +12,7 @@ import sys
 import time
 from zoneinfo import ZoneInfo
 
+import lock
 from logconfig import get_logger
 
 TZ = ZoneInfo(os.environ.get("TZ", "Europe/London"))
@@ -35,8 +36,11 @@ def refresh_time():
 
 
 def run_once():
-    rc = subprocess.call([sys.executable, os.path.join(APP_DIR, "orchestrator.py")])
-    log("orchestrator exited %s" % rc)
+    # Blocking: if dailyreview-api's manual /refresh is mid-run, wait for it
+    # rather than skip today's scheduled refresh (ADR002).
+    with lock.refresh_lock(blocking=True):
+        rc = subprocess.call([sys.executable, os.path.join(APP_DIR, "orchestrator.py")])
+        log("orchestrator exited %s" % rc)
 
 
 def main():
