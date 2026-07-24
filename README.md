@@ -44,18 +44,23 @@ browsers. A tiny web server is just the most reliable way to load `data.js`.
 The mission clock (top-right) is live. `DATA SYNC` shows when the feed was last
 rebuilt; it flips to **STALE** if the data is over 24h old.
 
+**My Tasks** and **My Assigned Tickets** are also where you *act*, not just read —
+see [Interactive controls](#interactive-controls) below.
+
 ---
 
 ## How it works
 
 ```
 index.html   ── render engine (defensive; a bad panel or missing data can't blank the page)
-    │  reads
-    ▼
-data.js      ── window.DASHBOARD_DATA  (the feed; auto-generated — do not hand-edit)
-    ▲  built by
-    │
-container/   ── Dockerised refresh pipeline (REST only, no Claude agent run)
+    │  reads                              \
+    ▼                                      \  fetch (GET /state, POST actions)
+data.js      ── window.DASHBOARD_DATA       ▼
+    ▲  built by                    dailyreview-api ── control-plane sidecar (ADR002)
+    │                                   │        reads data.js (ticket matching, ADR006)
+container/   ── Dockerised refresh      │        owns state.db — task ticks (ADR004),
+  pipeline (REST only, no Claude        │        ticket dismissals (ADR005), user tasks (ADR006)
+  agent run; unaffected by the API)     │
     ├── orchestrator.py    ── sequences the run; never lets a failure break the page
     ├── fetch_jira.py      ── Jira REST: assigned queue + mentions
     ├── fetch_slack.py     ── Slack REST: follow-ups + saved items
@@ -64,7 +69,9 @@ container/   ── Dockerised refresh pipeline (REST only, no Claude agent run)
     ├── author_patterns.py ── batch/duplicate/cluster detection, no LLM
     ├── build_data.py      ── assembles staged JSON → data.js (resilient; scrubs secrets)
     ├── verify.js          ── sanity + credential-shape check; blocks a bad publish
-    └── scheduler.py / entrypoint.sh ── RUN_MODE=once or daily at REFRESH_TIME
+    ├── scheduler.py / entrypoint.sh ── RUN_MODE=once or daily at REFRESH_TIME
+    ├── api_server.py      ── dailyreview-api itself (see below)
+    └── lock.py            ── shared lock so a manual refresh and the daily timer can't collide
 ```
 
 Staged JSON (`jira_assigned.json`, `jira_mentions.json`, `slack_followups.json`,
@@ -75,9 +82,38 @@ a Docker volume each run — see `container/README.md` for details.
 waiting / SLA-at-risk counts and the Light/Moderate/Heavy workload) from the enriched
 `jira_assigned.json`, so those always stay consistent with the queue.
 
-**The page is a dumb, safe renderer.** It only reads `data.js`. All intelligence
-(querying sources, cross-referencing, writing the briefing) happens at refresh time,
-inside the container.
+**The refresh pipeline is still a dumb, safe write path.** It only ever produces
+`data.js`. All intelligence (querying sources, cross-referencing, writing the
+briefing) happens at refresh time, inside the container — `dailyreview-api` adds a
+*second*, independent read/write path for the browser (local UI state only,
+detailed below) without touching that pipeline or its guarantees.
+
+---
+
+## Interactive controls
+
+Full design rationale for all of this lives in [docs/adr](docs/adr) (ADR002–ADR006).
+Everything below is powered by `dailyreview-api`, a small sidecar service that
+runs alongside the refresh container (`docker compose up` starts both). If it's
+not running, the dashboard still renders fine, read-only, straight from `data.js`.
+
+- **⟳ Refresh** (top command bar) — triggers a refresh on demand instead of
+  waiting for the 07:00 run, then reloads once it's done.
+- **✓ Done** on a "My Tasks" row — marks a task complete. **Local only**: it
+  does not reply "done" in the Slack thread, so the Slack conversation is
+  untouched; the task just stops appearing on the dashboard.
+- **+ Add** in "My Tasks" — create a task directly in the UI. It's checked
+  against your open tickets by carrier / organisation / ticket-key mention
+  (deterministic matching, no LLM) and shows a "related to CS-…" line if one
+  matches.
+- **✓ Actioned today** on a "My Assigned Tickets" row — hides that ticket from
+  today's queue. **Local only**: the ticket is not transitioned or commented
+  on in Jira; if it's still open tomorrow, it reappears.
+
+None of these write back to Slack or Jira — they only control what the
+dashboard shows you. If you want the underlying system changed (task really
+done in Slack, ticket really progressed in Jira), do that in Slack/Jira as
+before.
 
 ---
 
@@ -91,11 +127,17 @@ docker compose up -d --build   # RUN_MODE=daily refreshes every morning at REFRE
 docker compose logs -f         # watch a run
 ```
 
+This also starts `dailyreview-api` (port `8788`), the sidecar behind the
+**⟳ Refresh** button and the task/ticket actions described above — see
+[Interactive controls](#interactive-controls).
+
 One-off run without the long-lived scheduler:
 
 ```bash
 docker compose run --rm -e RUN_MODE=once dailyreview
 ```
+
+Or just click **⟳ Refresh** on the dashboard itself, if `dailyreview-api` is running.
 
 See [container/README.md](container/README.md) for the full pipeline layout,
 logging, and guarantees.
@@ -116,6 +158,10 @@ This is a hard requirement, enforced in `build_data.py` and the render engine:
 
 You can see this by opening `data.js` and setting a source's `status` to `"offline"`;
 the page degrades cleanly to **DEGRADED** and keeps working.
+
+This extends to `dailyreview-api`: if the sidecar is stopped or unreachable, the
+page still renders from `data.js` alone — the Refresh/Done/Actioned/+Add controls
+just fail soft (nothing to click through to) rather than breaking the render.
 
 ---
 

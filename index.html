@@ -348,6 +348,43 @@
   ::-webkit-scrollbar-thumb { background: #d3d9e2; border-radius: 999px; }
   ::-webkit-scrollbar-thumb:hover { background: #c2cad6; }
   ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ---------- Interactive controls (ADR002/004/005/006) ---------- */
+  .cmdbar .refresh-btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px;
+    border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
+    color: var(--ink); font-family: var(--mono); font-size: 12px; font-weight: 600;
+    letter-spacing: .3px; cursor: pointer; transition: border-color .15s ease, color .15s ease;
+  }
+  .cmdbar .refresh-btn:hover { border-color: var(--orange); }
+  .cmdbar .refresh-btn:disabled { opacity: .6; cursor: default; }
+  .cmdbar .refresh-btn.spinning { color: var(--orange-deep); border-color: var(--orange-soft); }
+  .row .task-check {
+    border: 1px solid var(--line); background: var(--surface); color: var(--violet);
+    border-radius: 8px; padding: 4px 9px; font-size: 13px; line-height: 1;
+    cursor: pointer; transition: border-color .15s ease, background .15s ease;
+  }
+  .row .task-check:hover { border-color: var(--violet); background: var(--slate-soft); }
+  .row .ticket-dismiss {
+    border: 1px solid var(--line); background: var(--surface); color: var(--slate);
+    border-radius: 8px; padding: 4px 9px; font-size: 10.5px; font-weight: 700;
+    white-space: nowrap; cursor: pointer; transition: border-color .15s ease, color .15s ease;
+  }
+  .row .ticket-dismiss:hover { border-color: var(--green); color: var(--green); }
+  .task-add { display: flex; gap: 8px; margin-bottom: 12px; }
+  .task-add input {
+    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--surface); color: var(--ink); font-size: 12.5px; font-family: var(--sans);
+  }
+  .task-add .task-add-input { flex: 1 1 auto; min-width: 0; }
+  .task-add .task-add-due { flex: 0 0 110px; }
+  .task-add button {
+    flex: 0 0 auto; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--orange-soft); color: var(--orange-deep); font-weight: 700;
+    font-size: 12px; cursor: pointer; transition: border-color .15s ease;
+  }
+  .task-add button:hover { border-color: var(--orange); }
+  .task-match { margin-top: 4px; font-size: 11px; color: var(--blue); }
 </style>
 
 <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode">◐</button>
@@ -388,6 +425,109 @@
 (function () {
   "use strict";
   var $app = document.getElementById("app");
+
+  // ---------- interactive control-plane (ADR002-006) ----------
+  // dailyreview-api is a separate local sidecar (ADR002); its absence must
+  // never break the page — every call below fails soft.
+  var API_BASE = window.DAILY_REVIEW_API || "http://localhost:8788";
+  var STATE = { completedTasks: [], dismissedTickets: {}, userTasks: [] };
+  var CURRENT_DATA = null;
+
+  function todayIsoLondon() {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
+  }
+
+  function apiGet(path) {
+    return fetch(API_BASE + path, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+
+  function apiPost(path, body) {
+    return fetch(API_BASE + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json().catch(function () { return {}; });
+    });
+  }
+
+  function loadState() {
+    return apiGet("/state").then(function (s) {
+      STATE = {
+        completedTasks: (s && s.completedTasks) || [],
+        dismissedTickets: (s && s.dismissedTickets) || {},
+        userTasks: (s && s.userTasks) || []
+      };
+    }).catch(function () {
+      STATE = { completedTasks: [], dismissedTickets: {}, userTasks: [] };
+    });
+  }
+
+  function rerender() { if (CURRENT_DATA) renderAll(CURRENT_DATA); }
+
+  // ADR004: local-only completion — never posts back to the Slack thread.
+  function completeTask(ts) {
+    if (!ts || STATE.completedTasks.indexOf(ts) !== -1) return;
+    STATE.completedTasks.push(ts);
+    rerender();
+    apiPost("/tasks/" + encodeURIComponent(ts) + "/complete", {}).catch(function (e) {
+      console.warn("mark task complete failed (dailyreview-api unreachable?)", e);
+    });
+  }
+
+  // ADR005: local-only, date-scoped dismissal — never transitions the Jira ticket.
+  function dismissTicket(key, status) {
+    if (!key) return;
+    STATE.dismissedTickets[key] = { dismissedAt: todayIsoLondon(), status: status || null };
+    rerender();
+    apiPost("/tickets/" + encodeURIComponent(key) + "/dismiss", { status: status || null }).catch(function (e) {
+      console.warn("dismiss ticket failed (dailyreview-api unreachable?)", e);
+    });
+  }
+
+  // ADR006: deterministic overlap matching happens server-side in dailyreview-api.
+  function createTask(text, due) {
+    return apiPost("/tasks", { text: text, due: due || null }).then(function (task) {
+      STATE.userTasks.push(task);
+      rerender();
+    }).catch(function (e) {
+      console.warn("create task failed (dailyreview-api unreachable?)", e);
+      alert("Couldn't reach the dashboard API — task not saved. Is dailyreview-api running?");
+    });
+  }
+
+  function triggerRefresh(btn) {
+    if (btn) { btn.disabled = true; btn.textContent = "⟳ Refreshing…"; btn.classList.add("spinning"); }
+    apiPost("/refresh", {}).then(function () {
+      pollRefreshStatus(btn);
+    }).catch(function (e) {
+      console.warn("refresh trigger failed (dailyreview-api unreachable?)", e);
+      if (btn) { btn.disabled = false; btn.textContent = "⟳ Refresh unavailable"; btn.classList.remove("spinning"); }
+    });
+  }
+
+  function pollRefreshStatus(btn) {
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
+      apiGet("/status").then(function (s) {
+        if (s.status !== "running" || tries > 150) {
+          clearInterval(iv);
+          if (s.status !== "running") { window.location.reload(); return; }
+          if (btn) { btn.disabled = false; btn.textContent = "⟳ Refresh"; btn.classList.remove("spinning"); }
+        }
+      }).catch(function () {
+        if (tries > 5) {
+          clearInterval(iv);
+          if (btn) { btn.disabled = false; btn.textContent = "⟳ Refresh"; btn.classList.remove("spinning"); }
+        }
+      });
+    }, 2000);
+  }
 
   // ---------- tiny helpers ----------
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
@@ -516,6 +656,11 @@
     brand.innerHTML = '<span class="logo">◆ DAILY REVIEW</span><span class="sub">Mission Control</span>';
     bar.appendChild(brand);
     bar.appendChild(el("div", "spacer"));
+
+    var refreshBtn = el("button", "refresh-btn", "⟳ Refresh");
+    refreshBtn.type = "button";
+    refreshBtn.addEventListener("click", function () { triggerRefresh(refreshBtn); });
+    bar.appendChild(refreshBtn);
 
     var badge = el("div", "sysbadge " + sysState);
     badge.innerHTML = '<span class="led ' + (sysState === "nominal" ? "on" : sysState === "degraded" ? "warn" : "off") + '"></span>' + sysLabel;
@@ -700,17 +845,53 @@
     rightCol.appendChild(panel("", "var(--violet)", "My Tasks", "tasks", srcRt(tasksSrc), function () {
       var body = el("div");
       if (guardSource(tasksSrc, body, tasksSrc && tasksSrc.lastSync)) return body;
-      var d = panels.tasks;
-      if (!d || !d.items || !d.items.length) { body.appendChild(el("div", "empty-note", "◇ NO OUTSTANDING TASKS")); return body; }
+
+      // ADR006: tasks created in the UI (STATE.userTasks) render in the same
+      // list as Slack-sourced tasks. ADR004: either kind disappears once
+      // ticked, locally, without touching Slack.
+      var slackItems = (panels.tasks && panels.tasks.items) || [];
+      var userItems = (STATE.userTasks || []).map(function (u) {
+        return {
+          text: u.text, dueLabel: u.due, overdue: false,
+          ts: u.id, isUser: true, matches: u.matches || []
+        };
+      });
+      var items = slackItems.concat(userItems).filter(function (t) {
+        return STATE.completedTasks.indexOf(t.ts) === -1;
+      });
+
+      var addWrap = el("div", "task-add");
+      addWrap.innerHTML =
+        '<input type="text" class="task-add-input" placeholder="New task…">' +
+        '<input type="text" class="task-add-due" placeholder="due (optional)">' +
+        '<button type="button">+ Add</button>';
+      var addInput = addWrap.querySelector(".task-add-input");
+      var addDue = addWrap.querySelector(".task-add-due");
+      addWrap.querySelector("button").addEventListener("click", function () {
+        var text = addInput.value.trim();
+        if (!text) return;
+        createTask(text, addDue.value.trim());
+      });
+      body.appendChild(addWrap);
+
+      if (!items.length) { body.appendChild(el("div", "empty-note", "◇ NO OUTSTANDING TASKS")); return body; }
       var rows = el("div", "rows");
-      d.items.forEach(function (t) {
+      items.forEach(function (t) {
         var row = el("div", "row");
+        var matches = (t.matches || []).map(function (m) {
+          return '<div class="task-match">↳ related to <a href="' + esc(m.url || "#") + '" target="_blank" rel="noopener">' + esc(m.key) + "</a> — " + esc(m.summary || "") + "</div>";
+        }).join("");
         row.innerHTML =
           '<span class="key" style="color:var(--violet)">☐</span>' +
           '<div class="main"><div class="s">' + esc(t.text) + "</div>" +
           '<div class="meta">' +
-          (t.dueLabel ? '<span>due ' + esc(t.dueLabel) + "</span>" : "") + "</div></div>" +
+          (t.dueLabel ? '<span>due ' + esc(t.dueLabel) + "</span>" : "") + "</div>" + matches + "</div>" +
           '<div class="rt">' + (t.overdue ? '<span class="pill pri-High">overdue</span>' : (t.dueLabel ? '<span class="pill st-todo">upcoming</span>' : "")) + "</div>";
+        var checkBtn = el("button", "task-check", "✓ Done");
+        checkBtn.type = "button";
+        checkBtn.title = "Mark done (local only — Slack thread is untouched)";
+        checkBtn.addEventListener("click", function () { completeTask(t.ts); });
+        row.querySelector(".rt").appendChild(checkBtn);
         rows.appendChild(row);
       });
       body.appendChild(rows);
@@ -761,7 +942,8 @@
       var d = panels.assignedTickets;
       if (!d || !d.tickets || !d.tickets.length) { body.appendChild(el("div", "empty-note", "◇ NO OPEN TICKETS ASSIGNED — ALL CLEAR")); return body; }
 
-      // distributions
+      // distributions computed from the FULL queue (ADR005) — dismissing a
+      // ticket for today hides its row, not its contribution to these counts.
       var cols = el("div"); cols.style.display = "grid"; cols.style.gridTemplateColumns = "1fr 1fr"; cols.style.gap = "18px";
       cols.appendChild(distBlock("By Status", d.by_status, function (k) { var c = statusClass(k); return c === "st-progress" ? "var(--blue)" : c === "st-blocked" ? "var(--red)" : c === "st-todo" ? "var(--orange)" : "var(--slate)"; }));
       cols.appendChild(distBlock("By Priority", d.by_priority, function (k) { return /High|Highest/.test(k) ? "var(--red)" : /Medium/.test(k) ? "var(--orange)" : "var(--slate)"; }));
@@ -769,8 +951,15 @@
       body.appendChild(el("div", "divider"));
       body.appendChild(el("div", "subhead", "Queue · newest activity first"));
 
+      var today = todayIsoLondon();
+      var visible = d.tickets.filter(function (t) {
+        var dm = STATE.dismissedTickets[t.key];
+        return !(dm && dm.dismissedAt === today);
+      });
+      if (!visible.length) { body.appendChild(el("div", "empty-note", "◇ ALL ACTIONED FOR TODAY")); return body; }
+
       var rows = el("div", "rows");
-      d.tickets.forEach(function (t) {
+      visible.forEach(function (t) {
         var row = el("div", "row");
         var age = t.ageDaysSinceUpdate;
         var fl = t.flags || {};
@@ -798,6 +987,11 @@
           '<div class="rt">' + slaPill +
           '<span class="pill ' + priClass(t.priority) + '">' + esc(t.priority || "—") + "</span>" +
           '<span class="pill ' + statusClass(t.status) + '">' + esc(t.status || "—") + "</span></div>";
+        var dismissBtn = el("button", "ticket-dismiss", "✓ Actioned today");
+        dismissBtn.type = "button";
+        dismissBtn.title = "Hide from today's queue (reappears tomorrow if still open — the ticket itself is untouched)";
+        dismissBtn.addEventListener("click", function () { dismissTicket(t.key, t.status); });
+        row.querySelector(".rt").appendChild(dismissBtn);
         rows.appendChild(row);
       });
       body.appendChild(rows);
@@ -923,7 +1117,13 @@
     var data = window.DASHBOARD_DATA;
     if (!data) { standby("NO DATA UPLINK", "data.js did not load. Run /refresh-dashboard to regenerate the data feed.", false); return; }
     if (typeof data !== "object") { standby("DATA FAULT", "data.js is malformed.", true); return; }
-    renderAll(data);
+    CURRENT_DATA = data;
+    // dailyreview-api (ADR002/003) may be down — loadState() fails soft to
+    // empty state so a missing sidecar never blocks the render.
+    loadState().then(function () {
+      try { renderAll(data); }
+      catch (e) { standby("RENDER FAULT", "Console engine error: " + (e && e.message || e) + ". Data feed preserved — rerun refresh.", true); }
+    });
   } catch (e) {
     standby("RENDER FAULT", "Console engine error: " + (e && e.message || e) + ". Data feed preserved — rerun refresh.", true);
   }

@@ -441,7 +441,40 @@ node verify.js                    # the §10 check; nonzero exit blocks publish
 
 ---
 
-## 14. Acceptance criteria
+## 14a. Control-plane sidecar — `dailyreview-api` (post-POC, ADR002–006)
+
+Everything in §1–14 above describes the read-only refresh pipeline and is
+**unchanged** by what follows — `build_data.py` is still the only writer of
+`data.js`, and the constraints in §2 (C1–C6) still apply exactly as written.
+
+`dailyreview-api` (`container/api_server.py`) is a second, independent
+service added later that gives the browser a way to act instead of only
+read: on-demand refresh, marking a task/ticket done for today, and creating
+tasks with deterministic ticket-overlap matching. It reads `data.js` (for
+matching) but never writes it, and owns a separate local store
+(`state.db`, SQLite) that `build_data.py` never reads or writes. The two are
+combined only client-side, in `index.html`.
+
+Full rationale, options considered, and the API surface are in
+[docs/adr/ADR002.md](docs/adr/ADR002.md) through
+[docs/adr/ADR006.md](docs/adr/ADR006.md) and
+[container/README.md](container/README.md#control-plane-api-dailyreview-api-adr002-006) —
+not duplicated here, since this document's contract (§7, §10) is exactly
+what stays fixed while the sidecar evolves.
+
+---
+
+## 14b. Multi-page navigation — deferred (ADR007)
+
+A longer-term direction ("overview page + drill-down pages") was scoped in
+[docs/adr/ADR007.md](docs/adr/ADR007.md) and deliberately left **deferred**
+— options are documented there but nothing has been decided or built. This
+spec's single-page contract (`index.html` reads `data.js`) still fully
+describes the current app.
+
+---
+
+## 15. Acceptance criteria
 
 - [ ] Cold run with all creds valid → `data.js` with `jira:online slack:online`, non-zero `actionableToday`, a workload band, ≥1 briefing priority, ≥1 pattern; `node` verify passes.
 - [ ] Kill Jira creds → run still produces valid `data.js`; `jira:offline` with last-known-good panels; page renders.
