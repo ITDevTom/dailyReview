@@ -4,9 +4,10 @@
 Banding + ranking are ALWAYS deterministic (§8.1). The prose (lede / why /
 nextAction / drafts) comes from either:
   * BRIEFING_MODE=template — string templates, zero LLM calls (Option A), or
-  * BRIEFING_MODE=llm      — ONE structured OpenAI chat.completions call
-                             (Option B). Any failure falls back to templates,
-                             so the pipeline never breaks (C1).
+  * BRIEFING_MODE=llm      — ONE structured chat.completions call against
+                             either OpenAI or a local Ollama model, per
+                             LLM_PROVIDER (Option B). Any failure falls back
+                             to templates, so the pipeline never breaks (C1).
 """
 import datetime
 import json
@@ -24,6 +25,10 @@ CAPS = {"critical": 6, "important": 5, "quickwin": 5, "waiting": 4}
 
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 OPENAI_TIMEOUT = int(os.environ.get("OPENAI_TIMEOUT", 120))
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://host.docker.internal:11434/v1/chat/completions")
+# A 14B+ model on modest local hardware can comfortably exceed OPENAI_TIMEOUT
+# for a single briefing call; this only runs once/day so slack is cheap.
+OLLAMA_TIMEOUT = int(os.environ.get("OLLAMA_TIMEOUT", 600))
 
 _logger = get_logger("author_briefing")
 
@@ -287,26 +292,33 @@ Rules — non-negotiable:
 Write naturally — a sharp chief-of-staff, not a robot."""
 
 
-def _llm_context(assigned, mentions, followups, candidates, today_iso):
-    def trim_ticket(t):
-        fl = t.get("flags") or {}
-        return {"key": t.get("key"), "summary": t.get("summary"),
-                "status": t.get("status"), "priority": t.get("priority"),
-                "org": t.get("org"), "url": t.get("url"),
-                "duedate": t.get("duedate"), "ageDays": t.get("ageDays"),
-                "idleDays": t.get("idleDays"),
-                "sla": (t.get("sla") or {}).get("state"),
-                "waitingOn": t.get("waitingOn"),
-                "flags": [k for k, v in fl.items() if v],
-                "lastComment": t.get("lastComment")}
+def _trim_ticket(t):
+    fl = t.get("flags") or {}
+    return {"key": t.get("key"), "summary": t.get("summary"),
+            "status": t.get("status"), "priority": t.get("priority"),
+            "org": t.get("org"), "url": t.get("url"),
+            "duedate": t.get("duedate"), "ageDays": t.get("ageDays"),
+            "idleDays": t.get("idleDays"),
+            "sla": (t.get("sla") or {}).get("state"),
+            "waitingOn": t.get("waitingOn"),
+            "flags": [k for k, v in fl.items() if v],
+            "lastComment": t.get("lastComment")}
 
+
+def _item_ref(kind, obj):
+    if kind == "ticket":
+        return _ticket_ref(obj)
+    if kind == "mention":
+        return {"type": "jira", "label": obj.get("key"), "url": obj.get("url")}
+    return {"type": "slack", "label": "%s — Slack" % obj.get("fromName"),
+            "url": obj.get("permalink")}
+
+
+def _llm_context(assigned, mentions, followups, candidates, today_iso):
     cand = []
     for kind, obj, band in candidates:
         entry = {"kind": kind, "band": band}
-        if kind == "ticket":
-            entry["item"] = trim_ticket(obj)
-        else:
-            entry["item"] = obj
+        entry["item"] = _trim_ticket(obj) if kind == "ticket" else obj
         cand.append(entry)
 
     return {
@@ -315,61 +327,85 @@ def _llm_context(assigned, mentions, followups, candidates, today_iso):
         "total": (assigned or {}).get("total"),
         "workload": workload_band(((assigned or {}).get("counts") or {}).get("waitingMe", 0)),
         "candidates": cand,
-        "queue": [trim_ticket(t) for t in ((assigned or {}).get("tickets") or [])[:50]],
+        "queue": [_trim_ticket(t) for t in ((assigned or {}).get("tickets") or [])[:50]],
         "mentions": (mentions or {}).get("mentions") or [],
         "slackFollowups": (followups or {}).get("items") or [],
     }
 
 
-def llm_briefing(assigned, mentions, followups, today_iso):
+def _llm_config():
+    """Resolve provider/model/endpoint once per briefing run."""
+    provider = os.environ.get("LLM_PROVIDER", "openai").lower()
+    if provider == "ollama":
+        return {
+            "provider": "ollama", "url": OLLAMA_URL,
+            "model": os.environ.get("OLLAMA_MODEL", "llama3.1:8b-instruct-q8_0"),
+            "headers": {"Content-Type": "application/json"},
+            "timeout": OLLAMA_TIMEOUT,
+            # Ollama's default num_ctx (2048) silently truncates any prompt
+            # bigger than that — the model then answers against a truncated
+            # fragment instead of the real data. Must be set explicitly.
+            "num_ctx": int(os.environ.get("OLLAMA_NUM_CTX", 16384)),
+            "label": "Ollama",
+        }
     api_key = os.environ.get("OPENAI_API_KEY") or os.environ.get("LLM_API_KEY")
     if not api_key:
         raise RuntimeError("OPENAI_API_KEY not set")
-    model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+    return {
+        "provider": "openai", "url": OPENAI_URL,
+        "model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+        "headers": {"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
+        "timeout": OPENAI_TIMEOUT, "num_ctx": None, "label": "OpenAI",
+    }
 
-    candidates = select_candidates(assigned, mentions, followups, today_iso)
-    context = _llm_context(assigned, mentions, followups, candidates, today_iso)
 
+def _chat_json(cfg, system_prompt, user_content, schema_name, schema, label_suffix=""):
+    """One structured chat.completions call. Returns the parsed JSON object."""
     body = {
-        "model": model,
+        "model": cfg["model"],
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(user_content, ensure_ascii=False)},
         ],
         "response_format": {"type": "json_schema",
-                            "json_schema": {"name": "briefing", "strict": True,
-                                            "schema": BRIEFING_SCHEMA}},
+                            "json_schema": {"name": schema_name, "strict": True,
+                                            "schema": schema}},
     }
+    if cfg["provider"] == "ollama":
+        body["options"] = {"num_ctx": cfg["num_ctx"]}
+    tag = "%s/%s%s" % (cfg["label"], schema_name, (" " + label_suffix) if label_suffix else "")
     payload_bytes = len(json.dumps(body, ensure_ascii=False).encode("utf-8"))
-    _logger.info("calling OpenAI model=%s timeout=%ss candidates=%s payload=%sB"
-                 % (model, OPENAI_TIMEOUT, len(candidates), payload_bytes))
+    _logger.info("calling %s model=%s timeout=%ss payload=%sB"
+                 % (tag, cfg["model"], cfg["timeout"], payload_bytes))
 
     start = time.monotonic()
     try:
-        r = requests.post(OPENAI_URL, json=body, timeout=OPENAI_TIMEOUT,
-                          headers={"Authorization": "Bearer " + api_key,
-                                   "Content-Type": "application/json"})
+        r = requests.post(cfg["url"], json=body, timeout=cfg["timeout"], headers=cfg["headers"])
     except requests.exceptions.Timeout:
         elapsed = time.monotonic() - start
-        _logger.warning("OpenAI call timed out after %.1fs (limit %ss, model=%s)"
-                        % (elapsed, OPENAI_TIMEOUT, model))
+        _logger.warning("%s call timed out after %.1fs (limit %ss)" % (tag, elapsed, cfg["timeout"]))
         raise
     except requests.exceptions.RequestException:
         elapsed = time.monotonic() - start
-        _logger.warning("OpenAI call errored after %.1fs (model=%s)"
-                        % (elapsed, model))
+        _logger.warning("%s call errored after %.1fs" % (tag, elapsed))
         raise
     elapsed = time.monotonic() - start
 
     if r.status_code != 200:
-        _logger.warning("OpenAI call failed after %.1fs: HTTP %s"
-                        % (elapsed, r.status_code))
-        raise RuntimeError("OpenAI call failed: HTTP %s %s"
-                           % (r.status_code, r.text[:300]))
+        _logger.warning("%s call failed after %.1fs: HTTP %s" % (tag, elapsed, r.status_code))
+        raise RuntimeError("%s call failed: HTTP %s %s" % (tag, r.status_code, r.text[:300]))
 
-    _logger.info("OpenAI call succeeded in %.1fs (model=%s)" % (elapsed, model))
+    _logger.info("%s call succeeded in %.1fs" % (tag, elapsed))
     content = r.json()["choices"][0]["message"]["content"]
-    briefing = json.loads(content)
+    return json.loads(content)
+
+
+def llm_briefing(assigned, mentions, followups, today_iso):
+    """Option B1: ONE structured call covering the whole briefing."""
+    cfg = _llm_config()
+    candidates = select_candidates(assigned, mentions, followups, today_iso)
+    context = _llm_context(assigned, mentions, followups, candidates, today_iso)
+    briefing = _chat_json(cfg, SYSTEM_PROMPT, context, "briefing", BRIEFING_SCHEMA)
     return _validate(briefing)
 
 
@@ -387,13 +423,180 @@ def _validate(b):
     return b
 
 
+# ---------------------------------------- Option B2: scoped calls (local) ---
+# Smaller local models (e.g. Ollama 8-14B) hold a narrow, single-purpose
+# prompt together far better than one big call covering the whole briefing —
+# the giant-payload version was seen to cross-contaminate ticket keys between
+# unrelated priorities. Each call below sees only the one thing it's writing
+# about; band/rank/refs stay 100% deterministic (§8.1), same as Option B1.
+
+LEDE_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {"lede": {"type": "string"}},
+    "required": ["lede"],
+}
+
+PRIORITY_TEXT_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {
+        "title": {"type": "string"},
+        "why": {"type": "string"},
+        "nextAction": {"type": "string"},
+        "effort": {"type": "string"},
+        "draft": {"anyOf": [
+            {"type": "null"},
+            {"type": "object", "additionalProperties": False,
+             "properties": {"to": {"type": "string"}, "body": {"type": "string"}},
+             "required": ["to", "body"]}]},
+    },
+    "required": ["title", "why", "nextAction", "effort", "draft"],
+}
+
+TOP3_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {"top3": BRIEFING_SCHEMA["properties"]["top3"]},
+    "required": ["top3"],
+}
+
+SLACK_REVIEW_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {
+        "outstanding": {"type": "array",
+                        "items": {"type": "object", "additionalProperties": False,
+                                  "properties": {
+                                      "label": {"type": "string"},
+                                      "note": {"type": "string"},
+                                      "ref": {"type": "object", "additionalProperties": False,
+                                              "properties": {
+                                                  "type": {"type": "string", "enum": ["slack"]},
+                                                  "label": {"type": "string"},
+                                                  "url": {"type": "string"}},
+                                              "required": ["type", "label", "url"]}},
+                                  "required": ["label", "note", "ref"]}},
+    },
+    "required": ["outstanding"],
+}
+
+PRIORITY_ITEM_SYSTEM_PROMPT = """You are writing ONE priority item for Tom Dootson's morning briefing at Sorted (a delivery-tech company). You are given exactly one item — a Jira ticket, a Jira @mention, or an unanswered Slack message — plus the band it has already been placed in. Band and rank are fixed; you are not ranking or banding anything.
+
+Rules — non-negotiable:
+- Use ONLY the facts given in `item`. Never invent a URL, ticket key, name, or date.
+- title: concise, lead with the ticket key where there is one.
+- why: 1-2 grounded sentences citing the actual facts (SLA state, dates, who asked what, idle days).
+- nextAction: one concrete instruction Tom can do today.
+- effort: like "~10 min" / "~15 min" / "~30 min".
+- draft: ONLY for a customer/colleague-facing reply — short, warm, plain-English, signed "Tom". Ground it in the real question asked; use [placeholders] for anything you can't know (ETAs, answers). Otherwise set draft to null.
+Write naturally — a sharp chief-of-staff, not a robot."""
+
+
+def _lede_call(cfg, assigned, followups, today_iso):
+    counts = (assigned or {}).get("counts") or {}
+    context = {
+        "today": today_iso,
+        "total": (assigned or {}).get("total"),
+        "counts": counts,
+        "workload": workload_band(counts.get("waitingMe", 0)),
+        "slackFollowupsTotal": (followups or {}).get("total") or 0,
+    }
+    system = ("Write the 1-2 sentence opening line (\"lede\") of Tom Dootson's morning "
+              "briefing at Sorted, a delivery-tech company. Cite real numbers from `counts` "
+              "/ `total` / `workload` / `slackFollowupsTotal`. <b>..</b> HTML bold is allowed "
+              "for emphasis. No preamble, no description of the JSON — write like a sharp "
+              "chief-of-staff opening the day.")
+    return _chat_json(cfg, system, context, "lede", LEDE_SCHEMA)["lede"]
+
+
+def _priority_call(cfg, kind, obj, band, rank, today_iso):
+    urgency = "critical" if band == "critical" else "high" if band == "important" else "normal"
+    item = _trim_ticket(obj) if kind == "ticket" else obj
+    context = {"today": today_iso, "kind": kind, "band": band, "item": item}
+    result = _chat_json(cfg, PRIORITY_ITEM_SYSTEM_PROMPT, context, "priority",
+                        PRIORITY_TEXT_SCHEMA, label_suffix="%s#%s" % (kind, rank))
+    return {
+        "rank": rank, "band": band, "urgency": urgency,
+        "title": result["title"], "why": result["why"],
+        "nextAction": result["nextAction"], "effort": result["effort"],
+        "refs": [_item_ref(kind, obj)], "draft": result.get("draft"),
+    }
+
+
+def _top3_call(cfg, priorities, today_iso):
+    if not priorities:
+        return []
+    slim = [{"rank": p["rank"], "band": p["band"], "title": p["title"], "refs": p["refs"]}
+            for p in priorities]
+    context = {"today": today_iso, "priorities": slim}
+    system = ("Pick the 3 most important moves for Tom to make before end of day, from the "
+              "`priorities` already written below — do not invent new ones. Order by true "
+              "urgency, not just rank. For each pick, `ref` must be copied EXACTLY from that "
+              "priority's own `refs` entry — never alter the url or invent a new one.")
+    valid_urls = {r["url"] for p in priorities for r in p["refs"]}
+    try:
+        top3 = _chat_json(cfg, system, context, "top3", TOP3_SCHEMA)["top3"]
+    except Exception:
+        top3 = []
+    if not top3 or any(t.get("ref", {}).get("url") not in valid_urls for t in top3):
+        top3 = [{"label": p["title"], "ref": p["refs"][0]} for p in priorities[:3] if p["refs"]]
+    return top3
+
+
+def _slack_review_call(cfg, followups, covered_urls, today_iso):
+    items = (followups or {}).get("items") or []
+    if not items:
+        return []
+    context = {
+        "today": today_iso,
+        "conversations": [{"fromName": fu.get("fromName"), "need": fu.get("need"),
+                            "date": (fu.get("date") or "")[:10], "urgency": fu.get("urgency"),
+                            "permalink": fu.get("permalink"),
+                            "alreadyInBriefing": fu.get("permalink") in covered_urls}
+                           for fu in items],
+    }
+    system = ("Review Tom's unanswered Slack conversations below. Flag any that are still "
+              "genuinely outstanding and NOT already covered elsewhere in the briefing "
+              "(`alreadyInBriefing: true` means skip it — it's already a priority item). For "
+              "each outstanding one, ref.url must be that conversation's own `permalink` and "
+              "ref.label its `fromName` — never invent a url. If nothing is outstanding "
+              "beyond what's already covered, return an empty list.")
+    valid_urls = {c["permalink"] for c in context["conversations"] if c["permalink"]}
+    try:
+        outstanding = _chat_json(cfg, system, context, "slack_review",
+                                 SLACK_REVIEW_SCHEMA)["outstanding"]
+    except Exception:
+        return []
+    return [o for o in outstanding if o.get("ref", {}).get("url") in valid_urls]
+
+
+def llm_briefing_scoped(assigned, mentions, followups, today_iso):
+    """Option B2: one small call per item instead of one giant call."""
+    cfg = _llm_config()
+    candidates = select_candidates(assigned, mentions, followups, today_iso)
+
+    lede = _lede_call(cfg, assigned, followups, today_iso)
+    priorities = [_priority_call(cfg, kind, obj, band, i + 1, today_iso)
+                  for i, (kind, obj, band) in enumerate(candidates)]
+    top3 = _top3_call(cfg, priorities, today_iso)
+
+    covered_urls = {r["url"] for p in priorities for r in p["refs"]}
+    outstanding = _slack_review_call(cfg, followups, covered_urls, today_iso)
+
+    briefing = {"lede": lede, "top3": top3, "priorities": priorities}
+    if outstanding:
+        briefing["outstandingSlack"] = outstanding
+    return _validate(briefing)
+
+
 # ------------------------------------------------------------- entrypoint ---
 def build(assigned, mentions, followups, today=None):
     today_iso = (today or datetime.date.today()).isoformat()
     mode = os.environ.get("BRIEFING_MODE", "template").lower()
     if mode == "llm":
+        call_mode = os.environ.get("LLM_CALL_MODE", "auto").lower()
+        if call_mode == "auto":
+            call_mode = "scoped" if os.environ.get("LLM_PROVIDER", "openai").lower() == "ollama" else "single"
+        fn = llm_briefing_scoped if call_mode == "scoped" else llm_briefing
         try:
-            return llm_briefing(assigned, mentions, followups, today_iso)
+            return fn(assigned, mentions, followups, today_iso)
         except Exception as e:
             _log("LLM briefing failed (%s) — falling back to templates" % e)
     return template_briefing(assigned, mentions, followups, today_iso)
